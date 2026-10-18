@@ -7,7 +7,7 @@
 1. 이 폴더를 GitHub 저장소에 올립니다.
 2. Vercel > Add New Project 에서 저장소를 선택 (Framework: Next.js 자동 인식).
 3. 프로젝트 > Storage > Create Database > **Neon (Postgres)** 선택 후 프로젝트에 연결 → `DATABASE_URL` 자동 등록.
-4. 프로젝트 > Settings > Environment Variables 에 `APP_PASSWORD` (접속 비밀번호) 추가.
+4. (선택) 프로젝트 > Settings > Environment Variables 에 `APP_PASSWORD` (접속 비밀번호) 추가. 없으면 비밀번호 없이 접속됩니다.
 5. Deployments 에서 Redeploy. 테이블은 첫 접속 때 자동 생성됩니다.
 6. 접속 후 **엑셀 가져오기**로 기존 「부서별 잔여연차 현황」 파일을 올려 직원 등록.
 

@@ -59,7 +59,7 @@ export default function Home() {
     <div className="wrap">
       <header className="top">
         <h1>필한방병원 연차관리</h1>
-        <button className="btn ghost sm" onClick={async () => { await post("/api/logout", {}); location.href = "/login"; }}>로그아웃</button>
+        {process.env.NEXT_PUBLIC_AUTH_ON && <button className="btn ghost sm" onClick={async () => { await post("/api/logout", {}); location.href = "/login"; }}>로그아웃</button>}
       </header>
 
       <div className="bar">
