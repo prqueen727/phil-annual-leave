@@ -73,9 +73,9 @@ export async function POST(req: Request) {
   let added = 0, existed = 0;
   try {
     await client.query("BEGIN");
-    if (mode === "replace") await client.query("DELETE FROM employees");
+    if (mode === "replace") await client.query("DELETE FROM employees WHERE resigned_on IS NULL"); // 퇴사 직원 기록은 보존
     for (const r of parsed.rows) {
-      const dup = await client.query(`SELECT 1 FROM employees WHERE dept=$1 AND name=$2`, [r.dept, r.name]);
+      const dup = await client.query(`SELECT 1 FROM employees WHERE dept=$1 AND name=$2 AND resigned_on IS NULL`, [r.dept, r.name]);
       if (dup.rowCount) { existed++; continue; }
       await client.query(`INSERT INTO employees (dept,title,name,hire_date,carry_used) VALUES ($1,$2,$3,$4,$5)`, [r.dept, r.title, r.name, r.hire, r.used]);
       added++;

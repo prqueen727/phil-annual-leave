@@ -44,7 +44,8 @@ export async function db(): Promise<Pool> {
            note TEXT NOT NULL DEFAULT '',
            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
          );
-         CREATE INDEX IF NOT EXISTS leave_logs_emp ON leave_logs(employee_id);`
+         CREATE INDEX IF NOT EXISTS leave_logs_emp ON leave_logs(employee_id);
+         ALTER TABLE employees ADD COLUMN IF NOT EXISTS resigned_on DATE;`
       )
       .then(() => undefined)
       .catch((e) => { g._schema = undefined; throw e; });
@@ -54,6 +55,6 @@ export async function db(): Promise<Pool> {
 }
 
 export const EMP_SELECT = `
-  SELECT e.id, e.dept, e.title, e.name, e.hire_date, e.carry_used,
+  SELECT e.id, e.dept, e.title, e.name, e.hire_date, e.carry_used, e.resigned_on,
          COALESCE((SELECT SUM(amount) FROM leave_logs l WHERE l.employee_id = e.id), 0) AS log_used
   FROM employees e`;

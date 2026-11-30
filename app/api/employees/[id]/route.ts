@@ -9,6 +9,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
        hire_date=COALESCE($5,hire_date), carry_used=COALESCE($6,carry_used) WHERE id=$1`,
     [params.id, b.dept?.trim() || null, b.title ?? null, b.name?.trim() || null, b.hire_date || null, b.carry_used ?? null]
   );
+  // 퇴사 처리(resigned_on: 'YYYY-MM-DD') / 복직(resigned_on: null)
+  if ("resigned_on" in b) {
+    if (b.resigned_on !== null && !/^\d{4}-\d{2}-\d{2}$/.test(b.resigned_on)) return NextResponse.json({ error: "퇴사일을 확인해주세요." }, { status: 400 });
+    await p.query(`UPDATE employees SET resigned_on=$2 WHERE id=$1`, [params.id, b.resigned_on]);
+  }
   return NextResponse.json({ ok: true });
 }
 

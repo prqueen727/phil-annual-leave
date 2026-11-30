@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { accruedLeave, LEAVE_KINDS, todayKST } from "@/lib/leave";
 
-type Emp = { id: number; dept: string; title: string; name: string; hire_date: string; carry_used: number; log_used: number };
+type Emp = { id: number; dept: string; title: string; name: string; hire_date: string; carry_used: number; log_used: number; resigned_on: string | null };
 type Log = { id: number; used_on: string; kind: string; amount: number; note: string };
 
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString();
@@ -13,6 +13,7 @@ const api = async (url: string, init?: RequestInit) => {
   if (!r.ok) throw new Error(j.error || `요청에 실패했습니다. (오류 코드 ${r.status})`);
   return j;
 };
+const isYMD = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const post = (url: string, body: unknown, method = "POST") =>
   api(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -21,6 +22,7 @@ export default function Home() {
   const [asOf, setAsOf] = useState(todayKST());
   const [q, setQ] = useState("");
   const [deptF, setDeptF] = useState("전체");
+  const [view, setView] = useState<"active" | "resigned">("active");
   const [modal, setModal] = useState<number | "new" | null>(null);
   const [toast, setToast] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -31,19 +33,23 @@ export default function Home() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const depts = useMemo(() => Array.from(new Set((emps ?? []).map((e) => e.dept))), [emps]);
+  const allDepts = useMemo(() => Array.from(new Set((emps ?? []).map((e) => e.dept))), [emps]);
+  const activeEmps = useMemo(() => (emps ?? []).filter((e) => !e.resigned_on), [emps]);
+  const resignedEmps = useMemo(() => (emps ?? []).filter((e) => e.resigned_on), [emps]);
+  const viewEmps = view === "active" ? activeEmps : resignedEmps;
+  const depts = useMemo(() => Array.from(new Set(viewEmps.map((e) => e.dept))), [viewEmps]);
   const groups = useMemo(() => {
-    const list = (emps ?? []).filter((e) => (deptF === "전체" || e.dept === deptF) && (!q || e.name.includes(q) || e.title.includes(q)));
+    const list = viewEmps.filter((e) => (deptF === "전체" || e.dept === deptF) && (!q || e.name.includes(q) || e.title.includes(q)));
     const m = new Map<string, Emp[]>();
     list.forEach((e) => m.set(e.dept, [...(m.get(e.dept) ?? []), e]));
     return Array.from(m.entries());
-  }, [emps, q, deptF]);
+  }, [viewEmps, q, deptF]);
 
   async function doImport(file: File) {
     const replace = confirm(
-      "엑셀 가져오기\n\n[확인] 기존 데이터를 모두 지우고 파일 내용으로 교체\n[취소] 기존 데이터는 두고, 없는 직원만 추가\n\n※ 사용연차 열의 값은 '기사용 이월'로 들어갑니다."
+      "엑셀 가져오기\n\n[확인] 기존 재직 직원 데이터를 모두 지우고 파일 내용으로 교체 (퇴사 직원은 유지)\n[취소] 기존 데이터는 두고, 없는 직원만 추가\n\n※ 사용연차 열의 값은 '기사용 이월'로 들어갑니다."
     );
-    if (replace && !confirm("정말 기존 직원·사용 기록을 모두 삭제하고 교체할까요?")) return;
+    if (replace && !confirm("정말 기존 재직 직원·사용 기록을 모두 삭제하고 교체할까요?")) return;
     const fd = new FormData(); fd.append("file", file); fd.append("mode", replace ? "replace" : "merge");
     try {
       const j = await api("/api/import", { method: "POST", body: fd });
@@ -62,14 +68,19 @@ export default function Home() {
         {process.env.NEXT_PUBLIC_AUTH_ON && <button className="btn ghost sm" onClick={async () => { await post("/api/logout", {}); location.href = "/login"; }}>로그아웃</button>}
       </header>
 
+      <div className="views">
+        <button className={"view" + (view === "active" ? " on" : "")} onClick={() => { setView("active"); setDeptF("전체"); }}>재직 직원 <small>{activeEmps.length}</small></button>
+        <button className={"view" + (view === "resigned" ? " on" : "")} onClick={() => { setView("resigned"); setDeptF("전체"); }}>퇴사 직원 <small>{resignedEmps.length}</small></button>
+      </div>
+
       <div className="bar">
         <label>기준일 <input type="date" value={asOf} onChange={(e) => e.target.value && setAsOf(e.target.value)} /></label>
         {asOf !== todayKST() && <button className="btn sm" onClick={() => setAsOf(todayKST())}>오늘</button>}
         <input placeholder="이름·직함 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="spacer" />
-        <button className="btn pri" onClick={() => setModal("new")}>+ 직원 추가</button>
-        <button className="btn" onClick={() => fileRef.current?.click()}>엑셀 가져오기</button>
-        <a className="btn" href={`/api/export?asOf=${asOf}`}>엑셀 내보내기</a>
+        {view === "active" && <button className="btn pri" onClick={() => setModal("new")}>+ 직원 추가</button>}
+        {view === "active" && <button className="btn" onClick={() => fileRef.current?.click()}>엑셀 가져오기</button>}
+        <a className="btn" href={`/api/export?asOf=${asOf}${view === "resigned" ? "&resigned=1" : ""}`}>엑셀 내보내기</a>
         <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) doImport(f); }} />
       </div>
 
@@ -80,7 +91,10 @@ export default function Home() {
       )}
 
       {emps === null && <p className="muted">불러오는 중…</p>}
-      {emps?.length === 0 && (
+      {view === "resigned" && emps !== null && (
+        <div className="notice">퇴사 처리된 직원 목록입니다. 발생 연차는 <b>퇴사일까지</b>만 계산되며, 사용 기록 추가·수정과 복직 처리가 가능합니다.{resignedEmps.length === 0 && <><br />아직 퇴사 처리된 직원이 없습니다.</>}</div>
+      )}
+      {view === "active" && emps !== null && activeEmps.length === 0 && (
         <div className="notice">등록된 직원이 없습니다. <b>엑셀 가져오기</b>로 기존 「부서별 잔여연차 현황」 파일을 올리거나 <b>+ 직원 추가</b>로 한 명씩 등록하세요.</div>
       )}
 
@@ -90,11 +104,12 @@ export default function Home() {
           <table className="tbl">
             <thead><tr>
               <th className="l">이름</th><th className="hide-m">직함</th><th className="hide-m">입사일</th>
+              {view === "resigned" && <th>퇴사일</th>}
               <th>발생</th><th>사용</th><th>잔여</th><th></th>
             </tr></thead>
             <tbody>
               {list.map((e) => {
-                const acc = accruedLeave(e.hire_date, asOf);
+                const acc = accruedLeave(e.hire_date, e.resigned_on ?? asOf);
                 const used = e.carry_used + e.log_used;
                 const rem = acc - used;
                 return (
@@ -102,10 +117,11 @@ export default function Home() {
                     <td className="l"><b>{e.name}</b></td>
                     <td className="hide-m muted">{e.title}</td>
                     <td className="hide-m muted">{e.hire_date}</td>
+                    {e.resigned_on && <td className="muted">{e.resigned_on}</td>}
                     <td className="num">{fmt(acc)}</td>
                     <td className="num">{fmt(used)}</td>
                     <td className={"num rem" + (rem < 0 ? " neg" : "")}>{fmt(rem)}</td>
-                    <td><button className="btn sm" onClick={() => setModal(e.id)}>사용 입력</button></td>
+                    <td><button className="btn sm" onClick={() => setModal(e.id)}>{e.resigned_on ? "관리" : "사용 입력"}</button></td>
                   </tr>
                 );
               })}
@@ -115,7 +131,7 @@ export default function Home() {
       ))}
 
       {modal !== null && (
-        <Modal key={String(modal)} emp={cur} depts={depts} asOf={asOf} onClose={() => setModal(null)}
+        <Modal key={String(modal)} emp={cur} depts={allDepts} asOf={asOf} onClose={() => setModal(null)}
           onChange={load} say={say} />
       )}
       {toast && <div className="toast">{toast}</div>}
@@ -162,12 +178,26 @@ function Modal({ emp, depts, asOf, onClose, onChange, say }: {
       onChange(); say("저장됨"); if (isNew) onClose(); else setEditing(false);
     } catch (e: any) { alert(e.message); }
   }
+  async function resign() {
+    if (!emp) return;
+    const d = prompt(`${emp.name}님을 퇴사 처리합니다.\n퇴사일을 입력하세요 (YYYY-MM-DD)\n\n※ 기록은 삭제되지 않고 '퇴사 직원' 탭으로 이동합니다.`, todayKST());
+    if (d === null) return;
+    if (!isYMD(d.trim())) { alert("퇴사일 형식이 올바르지 않습니다. 예: 2026-11-30"); return; }
+    try { await post(`/api/employees/${emp.id}`, { resigned_on: d.trim() }, "PATCH"); onChange(); onClose(); say(`${emp.name}님 퇴사 처리됨 → 퇴사 직원 탭`); }
+    catch (e: any) { alert(e.message); }
+  }
+  async function restore() {
+    if (!emp || !confirm(`${emp.name}님을 재직 상태로 되돌릴까요?`)) return;
+    try { await post(`/api/employees/${emp.id}`, { resigned_on: null }, "PATCH"); onChange(); onClose(); say(`${emp.name}님 복직 처리됨`); }
+    catch (e: any) { alert(e.message); }
+  }
   async function del() {
-    if (!emp || !confirm(`${emp.name}님과 사용 기록을 모두 삭제할까요? (퇴사자 정리용)`)) return;
+    if (!emp || !confirm(`${emp.name}님과 사용 기록을 완전히 삭제할까요?\n삭제하면 복구할 수 없습니다.`)) return;
     await api(`/api/employees/${emp.id}`, { method: "DELETE" }); onChange(); onClose();
   }
 
-  const acc = emp ? accruedLeave(emp.hire_date, asOf) : 0;
+  const calcDate = emp?.resigned_on ?? asOf; // 퇴사자는 퇴사일까지만 연차 발생
+  const acc = emp ? accruedLeave(emp.hire_date, calcDate) : 0;
   const used = emp ? emp.carry_used + logs.reduce((s, l) => s + l.amount, 0) : 0;
   const rem = acc - used;
 
@@ -175,7 +205,7 @@ function Modal({ emp, depts, asOf, onClose, onChange, say }: {
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <h3>{isNew ? "직원 추가" : `${emp!.name} ${emp!.title}`}</h3>
-        {!isNew && <div className="muted">{emp!.dept} · 입사 {emp!.hire_date} · 기준일 {asOf}</div>}
+        {!isNew && <div className="muted">{emp!.dept} · 입사 {emp!.hire_date} · {emp!.resigned_on ? <b style={{ color: "var(--red)" }}>퇴사 {emp!.resigned_on} (퇴사일 기준 정산)</b> : `기준일 ${asOf}`}</div>}
 
         {!isNew && (
           <>
@@ -226,9 +256,13 @@ function Modal({ emp, depts, asOf, onClose, onChange, say }: {
             <div className="row">
               <label className="field">기사용 이월 (이 앱 사용 전까지의 누적 사용 개수)<input type="number" step="0.25" value={f.carry_used} onChange={(e) => setF({ ...f, carry_used: e.target.value })} /></label>
             </div>
-            {f.hire_date && <div className="muted">입사일 기준 현재 발생 연차: <b>{fmt(accruedLeave(f.hire_date, asOf))}</b>개 (기준일 {asOf})</div>}
+            {f.hire_date && <div className="muted">입사일 기준 현재 발생 연차: <b>{fmt(accruedLeave(f.hire_date, calcDate))}</b>개 (기준일 {calcDate})</div>}
             <div className="row" style={{ justifyContent: "space-between", marginTop: 14 }}>
-              <span>{!isNew && <button className="btn sm danger" onClick={del}>직원 삭제</button>}</span>
+              <span style={{ display: "flex", gap: 6 }}>
+                {!isNew && !emp!.resigned_on && <button className="btn sm danger" onClick={resign}>퇴사 처리</button>}
+                {!isNew && emp!.resigned_on && <button className="btn sm" onClick={restore}>복직 처리</button>}
+                {!isNew && emp!.resigned_on && <button className="btn sm danger" onClick={del}>완전 삭제</button>}
+              </span>
               <span style={{ display: "flex", gap: 8 }}>
                 <button className="btn ghost" onClick={isNew ? onClose : () => setEditing(false)}>취소</button>
                 <button className="btn pri" onClick={save}>저장</button>
